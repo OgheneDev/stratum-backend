@@ -2,13 +2,22 @@ import "dotenv/config";
 import { app } from "./app";
 import { logger } from "./config/logger";
 import http from "http";
+import { warmAllBlueprintsCache } from "./modules/blueprints/blueprints.service";
+import { initWebSocketServer } from "./websocket/ws.server";
+import { connectRedis } from "./config/redis";
 
 const PORT = parseInt(process.env.PORT || "4000", 10);
 
 async function bootstrap(): Promise<void> {
+  await connectRedis();
   const httpServer = http.createServer(app);
 
+  // Pre-warm all tenant blueprints into Redis — no cold-cache misses after restart
+  await warmAllBlueprintsCache();
+
   httpServer.listen(PORT, () => {
+    initWebSocketServer(httpServer);
+
     logger.info({ port: PORT, env: process.env.NODE_ENV }, "Stratum is live");
   });
 

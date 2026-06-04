@@ -21,17 +21,16 @@ Every state mutation goes through:
 
 ## Tech Stack
 
-| Layer | Technology |
-|---|---|
-| Runtime | Node.js 20+ / TypeScript |
-| Framework | Express 5 |
-| Database | PostgreSQL via [Neon](https://neon.tech) (serverless) |
-| ORM | Drizzle ORM |
-| Cache / Pub-Sub | Redis via [Upstash](https://upstash.com) |
-| Real-time | Socket.IO (WebSockets) |
-| Logging | Pino + pino-pretty |
-| Validation | Zod |
-| Error Monitoring | Sentry |
+| Layer           | Technology                                            |
+| --------------- | ----------------------------------------------------- |
+| Runtime         | Node.js 20+ / TypeScript                              |
+| Framework       | Express 5                                             |
+| Database        | PostgreSQL via [Neon](https://neon.tech) (serverless) |
+| ORM             | Drizzle ORM                                           |
+| Cache / Pub-Sub | Redis via [Upstash](https://upstash.com)              |
+| Real-time       | Socket.IO (WebSockets)                                |
+| Logging         | Pino + pino-pretty                                    |
+| Validation      | Zod                                                   |
 
 ---
 
@@ -109,9 +108,6 @@ REDIS_URL=rediss://default:password@your-instance.upstash.io:6380
 # node -e "console.log(require('crypto').randomBytes(64).toString('hex'))"
 JWT_SECRET=your_64_character_minimum_secret_here
 JWT_EXPIRES_IN=7d
-
-# Optional
-SENTRY_DSN=
 ```
 
 ### 3. Push the database schema
@@ -179,6 +175,7 @@ The engine is **user-model-agnostic** — it has no users table and no concept o
 ## API Reference
 
 All protected routes require:
+
 ```
 Authorization: Bearer <token>
 ```
@@ -186,9 +183,11 @@ Authorization: Bearer <token>
 ### Tenants
 
 #### `POST /tenants/register`
+
 Register a new tenant. Returns a raw API key — **store it immediately, it is never shown again**.
 
 **Body:**
+
 ```json
 {
   "name": "Apex Logistics"
@@ -196,6 +195,7 @@ Register a new tenant. Returns a raw API key — **store it immediately, it is n
 ```
 
 **Response:**
+
 ```json
 {
   "success": true,
@@ -210,9 +210,11 @@ Register a new tenant. Returns a raw API key — **store it immediately, it is n
 ---
 
 #### `POST /tenants/token`
+
 Exchange an API key for a signed JWT. Pass `role` and `actor_id` from your own system.
 
 **Body:**
+
 ```json
 {
   "api_key": "eaas_abc123...",
@@ -222,6 +224,7 @@ Exchange an API key for a signed JWT. Pass `role` and `actor_id` from your own s
 ```
 
 **Response:**
+
 ```json
 {
   "success": true,
@@ -236,6 +239,7 @@ Exchange an API key for a signed JWT. Pass `role` and `actor_id` from your own s
 ---
 
 #### `GET /tenants/me` 🔒
+
 Returns the authenticated tenant's profile.
 
 ---
@@ -243,9 +247,11 @@ Returns the authenticated tenant's profile.
 ### Blueprints
 
 #### `POST /blueprints` 🔒
+
 Upload a workflow blueprint. Creates a new version — previous versions are preserved. Immediately overwrites the Redis cache so new rules apply on the very next request.
 
 **Body:**
+
 ```json
 {
   "entity_types": ["shipment"],
@@ -255,9 +261,9 @@ Upload a workflow blueprint. Creates a new version — previous versions are pre
       "to_state": "in_transit",
       "allowed_roles": ["dispatcher", "admin"],
       "payload_schema": {
-        "driver_id":    { "type": "string",  "required": true },
-        "vehicle_id":   { "type": "string",  "required": true },
-        "estimated_km": { "type": "number",  "required": false }
+        "driver_id": { "type": "string", "required": true },
+        "vehicle_id": { "type": "string", "required": true },
+        "estimated_km": { "type": "number", "required": false }
       }
     },
     {
@@ -266,7 +272,7 @@ Upload a workflow blueprint. Creates a new version — previous versions are pre
       "allowed_roles": ["driver", "admin"],
       "payload_schema": {
         "delivery_photo_url": { "type": "string", "required": true },
-        "recipient_name":     { "type": "string", "required": true }
+        "recipient_name": { "type": "string", "required": true }
       }
     }
   ]
@@ -278,6 +284,7 @@ Upload a workflow blueprint. Creates a new version — previous versions are pre
 ---
 
 #### `GET /blueprints/active` 🔒
+
 Returns the latest blueprint version for the authenticated tenant.
 
 ---
@@ -285,9 +292,11 @@ Returns the latest blueprint version for the authenticated tenant.
 ### Entities
 
 #### `POST /entities` 🔒
+
 Create a new entity in its initial state.
 
 **Body:**
+
 ```json
 {
   "entity_type": "shipment",
@@ -303,6 +312,7 @@ Create a new entity in its initial state.
 ---
 
 #### `GET /entities` 🔒
+
 List all entities for the tenant. Optionally filter by type.
 
 **Query params:** `entity_type`, `limit` (default 50), `offset` (default 0)
@@ -314,14 +324,17 @@ GET /entities?entity_type=shipment&limit=20&offset=0
 ---
 
 #### `GET /entities/:id` 🔒
+
 Fetch a single entity by ID. Returns 404 if it belongs to a different tenant.
 
 ---
 
 #### `POST /entities/:id/mutate` 🔒
+
 Transition an entity to a new state. This is the core operation.
 
 The request passes through the **blueprint validator** before touching the database:
+
 - Checks the transition exists in the matrix
 - Checks the actor's role is in `allowed_roles`
 - Validates every payload field against the declared `payload_schema` types
@@ -329,6 +342,7 @@ The request passes through the **blueprint validator** before touching the datab
 Then executes an **atomic OCC update** — if another mutation landed on the same version first, returns a `MUTATION_COLLISION` instead of applying a dirty write.
 
 **Body:**
+
 ```json
 {
   "from_state": "pending",
@@ -343,6 +357,7 @@ Then executes an **atomic OCC update** — if another mutation landed on the sam
 ```
 
 **Success response:**
+
 ```json
 {
   "success": true,
@@ -357,6 +372,7 @@ Then executes an **atomic OCC update** — if another mutation landed on the sam
 ```
 
 **Collision response (409):**
+
 ```json
 {
   "success": false,
@@ -374,6 +390,7 @@ When a collision occurs, the client should `GET /entities/:id` to retrieve the c
 ---
 
 #### `GET /entities/search` 🔒
+
 Search entities by a top-level JSONB attribute value. Uses the GIN index.
 
 ```
@@ -386,6 +403,7 @@ GET /entities/search?path=weight_kg&value=120
 ### Health
 
 #### `GET /health`
+
 Liveness check. No auth required.
 
 ```json
@@ -400,7 +418,7 @@ Connect with a JWT in the handshake auth:
 
 ```javascript
 const socket = io("http://localhost:4000", {
-  auth: { token: "eyJhbGc..." }
+  auth: { token: "eyJhbGc..." },
 });
 ```
 
@@ -409,6 +427,7 @@ Clients are automatically joined to their tenant's private room. They cannot sub
 ### Events received
 
 **`connected`** — emitted immediately on successful auth:
+
 ```json
 {
   "message": "Connected to EaaS real-time stream",
@@ -417,6 +436,7 @@ Clients are automatically joined to their tenant's private room. They cannot sub
 ```
 
 **`entity:updated`** — emitted after every successful mutation:
+
 ```json
 {
   "entity_id": "...",
@@ -433,6 +453,7 @@ Clients are automatically joined to their tenant's private room. They cannot sub
 ```
 
 **`mutation:collision`** — emitted when an OCC collision is detected, notifying other clients on the same tenant to re-fetch:
+
 ```json
 {
   "entity_id": "...",
@@ -448,19 +469,24 @@ Clients are automatically joined to their tenant's private room. They cannot sub
 A blueprint defines your entire workflow. You upload it once and update it by uploading a new version — previous versions are preserved for audit purposes.
 
 ### States
+
 States are implicit — they're just strings. You don't declare them separately. Any `from_state` or `to_state` value in a transition is automatically a valid state.
 
 ### Transitions
+
 Each transition defines:
+
 - The state the entity must currently be in (`from_state`)
 - The state it's moving to (`to_state`)
 - Which roles are allowed to perform it (`allowed_roles`)
 - What fields the payload must contain and their types (`payload_schema`)
 
 ### RBAC
+
 Roles are strings you define. They come from your own user system via the `role` claim in the JWT. Stratum doesn't manage roles — it just enforces them against your blueprint.
 
 ### Example: Multi-state logistics blueprint
+
 ```json
 {
   "entity_types": ["shipment"],
@@ -486,7 +512,7 @@ Roles are strings you define. They come from your own user system via the `role`
       "to_state": "delivered",
       "allowed_roles": ["driver"],
       "payload_schema": {
-        "recipient_name":     { "type": "string", "required": true },
+        "recipient_name": { "type": "string", "required": true },
         "delivery_photo_url": { "type": "string", "required": true }
       }
     },
@@ -506,20 +532,20 @@ Roles are strings you define. They come from your own user system via the `role`
 
 ## Error Reference
 
-| Code | Status | Meaning |
-|---|---|---|
-| `MISSING_TOKEN` | 401 | No Authorization header |
-| `INVALID_TOKEN` | 401 | Token is malformed or expired |
-| `MALFORMED_TOKEN` | 401 | Token missing required claims |
-| `INVALID_API_KEY` | 401 | API key not found or tenant inactive |
-| `FORBIDDEN_TRANSITION` | 403 | Actor's role not in `allowed_roles` |
-| `ENTITY_NOT_FOUND` | 404 | Entity doesn't exist or belongs to a different tenant |
-| `TENANT_NOT_FOUND` | 404 | Tenant not found |
-| `NO_BLUEPRINT` | 422 | No blueprint uploaded for this tenant yet |
-| `INVALID_TRANSITION` | 422 | Transition not defined in the blueprint matrix |
-| `SCHEMA_VALIDATION_FAILED` | 422 | Payload field type mismatch against blueprint schema |
-| `MUTATION_COLLISION` | 409 | OCC version conflict — another write landed first |
-| `INTERNAL_SERVER_ERROR` | 500 | Unexpected error |
+| Code                       | Status | Meaning                                               |
+| -------------------------- | ------ | ----------------------------------------------------- |
+| `MISSING_TOKEN`            | 401    | No Authorization header                               |
+| `INVALID_TOKEN`            | 401    | Token is malformed or expired                         |
+| `MALFORMED_TOKEN`          | 401    | Token missing required claims                         |
+| `INVALID_API_KEY`          | 401    | API key not found or tenant inactive                  |
+| `FORBIDDEN_TRANSITION`     | 403    | Actor's role not in `allowed_roles`                   |
+| `ENTITY_NOT_FOUND`         | 404    | Entity doesn't exist or belongs to a different tenant |
+| `TENANT_NOT_FOUND`         | 404    | Tenant not found                                      |
+| `NO_BLUEPRINT`             | 422    | No blueprint uploaded for this tenant yet             |
+| `INVALID_TRANSITION`       | 422    | Transition not defined in the blueprint matrix        |
+| `SCHEMA_VALIDATION_FAILED` | 422    | Payload field type mismatch against blueprint schema  |
+| `MUTATION_COLLISION`       | 409    | OCC version conflict — another write landed first     |
+| `INTERNAL_SERVER_ERROR`    | 500    | Unexpected error                                      |
 
 ---
 
@@ -538,16 +564,21 @@ npx drizzle-kit studio # Open Drizzle Studio (DB browser)
 ## Architecture Notes
 
 ### Tenant Isolation
+
 Every database query includes a `tenant_id` condition. A composite index on `(tenant_id, entity_type)` enforces this at the query level. WebSocket rooms are scoped to `tenant:{id}` — clients cannot join or receive events from other tenants.
 
 ### Optimistic Concurrency Control
+
 The mutation UPDATE includes `WHERE version = $expected AND current_state = $from_state`. If another mutation landed first, the version won't match and `.returning()` comes back empty — this is the collision signal. No row locks, no `SELECT FOR UPDATE`, no blocked WebSocket threads.
 
 ### Redis Pub/Sub at Scale
+
 Every server instance subscribes to the pattern `tenant:*:stream`. When a message arrives, the instance checks if it holds any sockets for that tenant room and only emits if it does. This means multiple Node instances can run behind a load balancer without sticky sessions — whichever instance holds the right sockets delivers the event.
 
 ### Async Audit Writes
+
 `emitAuditEvent()` fires a Node.js EventEmitter event and returns immediately. The database write happens on the next event loop tick. The client receives their WebSocket confirmation before the audit row is committed to disk.
 
 ### Blueprint Cache
+
 On every blueprint upload, the config is written to Redis with a 1-hour TTL. On server boot, all tenant blueprints are pre-warmed into Redis. The blueprint validator reads exclusively from Redis — Postgres is never hit for rules validation, only for the actual entity mutation.
