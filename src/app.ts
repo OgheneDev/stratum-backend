@@ -1,4 +1,5 @@
 import express from "express";
+import cors from "cors";
 import { requestLogger } from "./middleware/requestLogger.middleware";
 import { errorHandler } from "./middleware/errorHandler.middleware";
 import { tenantsRouter } from "./modules/tenants/tenants.routes";
@@ -7,6 +8,15 @@ import { entitiesRouter } from "./modules/entities/entities.routes";
 import rateLimit from "express-rate-limit";
 
 export const app = express();
+
+app.use(
+  cors({
+    origin: process.env.FRONTEND_URL || "http://localhost:3000",
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization"],
+    credentials: true,
+  }),
+);
 
 // Rate Limiters
 const globalLimiter = rateLimit({

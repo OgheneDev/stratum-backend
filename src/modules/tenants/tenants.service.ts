@@ -16,7 +16,7 @@ export interface RegisterTenantResult {
 export async function registerTenant(
   name: string,
 ): Promise<RegisterTenantResult> {
-  const rawApiKey = `eaas_${crypto.randomUUID().replace(/-/g, "")}`;
+  const rawApiKey = `strat_${crypto.randomUUID().replace(/-/g, "")}`;
   const hash = await bcrypt.hash(rawApiKey, 12);
 
   const [tenant] = await db
