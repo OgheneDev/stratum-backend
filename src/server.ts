@@ -1,0 +1,31 @@
+import "dotenv/config";
+import { app } from "./app";
+import { logger } from "./config/logger";
+import http from "http";
+
+const PORT = parseInt(process.env.PORT || "4000", 10);
+
+async function bootstrap(): Promise<void> {
+  const httpServer = http.createServer(app);
+
+  httpServer.listen(PORT, () => {
+    logger.info({ port: PORT, env: process.env.NODE_ENV }, "Stratum is live");
+  });
+
+  const shutdown = (signal: string) => {
+    logger.info({ signal }, "Shutdown signal received");
+    httpServer.close(async () => {
+      logger.info("HTTP server closed");
+      await new Promise((r) => setTimeout(r, 500)); // flush in-flight audit writes
+      process.exit(0);
+    });
+  };
+
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+  process.on("SIGINT", () => shutdown("SIGINT"));
+}
+
+bootstrap().catch((err) => {
+  logger.fatal({ err }, "Failed to start server");
+  process.exit(1);
+});
