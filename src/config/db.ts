@@ -1,8 +1,8 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
-import * as schema from "../models/schema.js";
+import * as schema from "../models/schema";
 import dotenv from "dotenv";
-import { logger } from "./logger.js";
+import { logger } from "./logger";
 
 // Load environment variables HERE
 dotenv.config();
