@@ -5,10 +5,12 @@ import http from "http";
 import { warmAllBlueprintsCache } from "./modules/blueprints/blueprints.service";
 import { initWebSocketServer } from "./websocket/ws.server";
 import { connectRedis } from "./config/redis";
+import { connectDb } from "./config/db";
 
 const PORT = parseInt(process.env.PORT || "4000", 10);
 
 async function bootstrap(): Promise<void> {
+  await connectDb();
   await connectRedis();
   const httpServer = http.createServer(app);
 
