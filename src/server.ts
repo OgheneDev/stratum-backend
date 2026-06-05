@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { app } from "./app.js";
+import { app } from "./app";
 import { logger } from "./config/logger";
 import http from "http";
 import { warmAllBlueprintsCache } from "./modules/blueprints/blueprints.service";

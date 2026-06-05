@@ -26,12 +26,10 @@ logger.debug(
 
 const pool = new Pool({
   connectionString,
-  ssl: {
-    rejectUnauthorized: false,
-  },
-  max: 20,
+  ssl: true, // change this from { rejectUnauthorized: false }
+  max: 5, // reduce from 20 — Neon free tier has connection limits
   idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 10000, // Increased timeout
+  connectionTimeoutMillis: 10000,
 });
 
 // Event listeners
