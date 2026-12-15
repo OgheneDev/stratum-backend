@@ -18,7 +18,7 @@ entitiesRouter.get("/search", search);
 entitiesRouter.get("/:id", getOne);
 
 // blueprintValidator sits between Zod validation and the controller:
-// Redis rules engine fires here, never touches Postgres on failure
+// Rules engine fires here; invalid transitions never reach the entity write
 entitiesRouter.post(
   "/:id/mutate",
   validate(mutateEntitySchema),

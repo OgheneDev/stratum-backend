@@ -1,7 +1,7 @@
 /**
  * Blueprint Validation Middleware — Phase 2
  *
- * Runs entirely against the Redis-cached blueprint before any DB touch.
+ * Checks the request against the tenant's latest blueprint before any entity write.
  * Enforces:
  *   1. Blueprint exists for the tenant
  *   2. Transition (from → to) is defined in the matrix
@@ -9,7 +9,7 @@
  *   4. Payload fields match the declared types in payload_schema
  */
 import { Request, Response, NextFunction } from "express";
-import { redis, blueprintCacheKey } from "../config/redis";
+import { findLatestBlueprint } from "../modules/blueprints/blueprints.service";
 import { AppError } from "./errorHandler.middleware";
 import type { BlueprintConfig, FieldSchema, TransitionRule } from "../types";
 
@@ -44,9 +44,9 @@ export async function blueprintValidator(
     payload: Record<string, unknown>;
   };
 
-  // 1. Fetch blueprint from Redis
-  const raw = await redis.get(blueprintCacheKey(tenant_id));
-  if (!raw) {
+  // 1. Fetch the latest blueprint
+  const blueprint = await findLatestBlueprint(tenant_id);
+  if (!blueprint) {
     throw new AppError(
       422,
       "NO_BLUEPRINT",
@@ -54,7 +54,7 @@ export async function blueprintValidator(
     );
   }
 
-  const config: BlueprintConfig = JSON.parse(raw);
+  const config = blueprint.config as BlueprintConfig;
 
   // 2. Transition exists?
   const rule: TransitionRule | undefined = config.transitions.find(

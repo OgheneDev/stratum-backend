@@ -10,7 +10,7 @@
 import { and, eq, sql, desc, ilike } from "drizzle-orm";
 import { db } from "../../config/db";
 import { workflowEntities } from "../../models/schema";
-import { redis, tenantStreamChannel } from "../../config/redis";
+import { broadcastEntityUpdated } from "../../websocket/ws.server";
 import { AppError } from "../../middleware/errorHandler.middleware";
 import { emitAuditEvent } from "../audit/audit.worker";
 import type { WorkflowEntity } from "../../models/schema";
@@ -170,7 +170,7 @@ export async function mutateEntityState(
   // ── Success──
   const entity = updated[0];
 
-  // Phase 4: Publish to Redis — all WS server instances pick this up
+  // Phase 4: Push to this tenant's connected WebSocket clients
   const wsPayload: WsEntityUpdatedPayload = {
     entity_id: entity.id,
     tenant_id: entity.tenantId,
@@ -184,10 +184,7 @@ export async function mutateEntityState(
     timestamp: new Date().toISOString(),
   };
 
-  await redis.publish(
-    tenantStreamChannel(tenant_id),
-    JSON.stringify(wsPayload),
-  );
+  broadcastEntityUpdated(tenant_id, wsPayload);
 
   // Phase 4: Fire-and-forget audit write — caller is not blocked
   emitAuditEvent({

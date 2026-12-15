@@ -1,7 +1,6 @@
 import { Server as HttpServer } from "http";
 import { Server as SocketServer, Socket } from "socket.io";
 import jwt from "jsonwebtoken";
-import { redisSub } from "../config/redis";
 import { logger } from "../config/logger";
 import type {
   JwtPayload,
@@ -71,54 +70,17 @@ export function initWebSocketServer(httpServer: HttpServer): SocketServer {
     });
   });
 
-  // ── Redis pub/sub bridge ──────────────────────────────────────────────────
-  // One pattern subscription covers ALL tenants.
-  // Each Node instance inspects its own local socket rooms and only emits
-  // to rooms it actually holds — this is what makes horizontal scaling work.
-  redisSub.psubscribe("tenant:*:stream", (err, count) => {
-    if (err) {
-      logger.error({ err }, "Failed to subscribe to Redis tenant streams");
-      return;
-    }
-    logger.info({ subscriptions: count }, "Redis pub/sub bridge active");
-  });
-
-  redisSub.on(
-    "pmessage",
-    (_pattern: string, channel: string, message: string) => {
-      // channel format: "tenant:{tenant_id}:stream"
-      const parts = channel.split(":");
-      if (parts.length !== 3) return;
-
-      const tenantId = parts[1];
-      const tenantRoom = `tenant:${tenantId}`;
-
-      let payload: WsEntityUpdatedPayload;
-      try {
-        payload = JSON.parse(message);
-      } catch (err) {
-        logger.warn({ err, channel }, "Failed to parse Redis pub/sub message");
-        return;
-      }
-
-      const roomSockets = io.sockets.adapter.rooms.get(tenantRoom);
-      if (!roomSockets || roomSockets.size === 0) return;
-
-      io.to(tenantRoom).emit("entity:updated", payload);
-
-      logger.debug(
-        {
-          tenant_id: tenantId,
-          entity_id: payload.entity_id,
-          sockets: roomSockets.size,
-        },
-        "Broadcast entity:updated",
-      );
-    },
-  );
-
   logger.info("WebSocket server initialized");
   return io;
+}
+
+/** Broadcast a successful mutation to all clients in the tenant room */
+export function broadcastEntityUpdated(
+  tenantId: string,
+  payload: WsEntityUpdatedPayload,
+): void {
+  if (!io) return;
+  io.to(`tenant:${tenantId}`).emit("entity:updated", payload);
 }
 
 /** Broadcast a collision event to all clients in the tenant room */
