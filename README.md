@@ -2,7 +2,7 @@
 
 **Engine-as-a-Service (EaaS)** — A domain-agnostic, multi-tenant workflow engine API. Any B2B enterprise client can register, upload a JSON workflow configuration, and immediately run a real-time, highly concurrent, conflict-free operations backend.
 
-Built with Node.js, TypeScript, PostgreSQL (Neon), Redis (Upstash), Drizzle ORM, and WebSockets.
+Built with Node.js, TypeScript, PostgreSQL (Neon), Drizzle ORM, and WebSockets.
 
 ---
 
@@ -12,9 +12,9 @@ Stratum gives any tenant a live, configurable workflow engine without them build
 
 Every state mutation goes through:
 
-- **In-memory blueprint validation** (Redis) — transition validity, RBAC, and field schema checked before Postgres is ever touched
-- **Optimistic Concurrency Control** — atomic version-gated SQL updates, zero row locks, specialized collision responses
-- **Real-time broadcast** — successful mutations published to Redis Pub/Sub and pushed down WebSocket to all connected clients on that tenant's stream
+- **Blueprint validation** — transition validity, RBAC, and field schema checked against the tenant's latest blueprint before the entity is written
+- **Optimistic Concurrency Control** — atomic version-gated SQL updates, no explicit locking, specialized collision responses
+- **Real-time broadcast** — successful mutations pushed over WebSocket to every connected client in that tenant's room
 - **Async audit trail** — every mutation appended to an immutable ledger asynchronously, never blocking the live client
 
 ---
@@ -27,7 +27,6 @@ Every state mutation goes through:
 | Framework       | Express 5                                             |
 | Database        | PostgreSQL via [Neon](https://neon.tech) (serverless) |
 | ORM             | Drizzle ORM                                           |
-| Cache / Pub-Sub | Redis via [Upstash](https://upstash.com)              |
 | Real-time       | Socket.IO (WebSockets)                                |
 | Logging         | Pino + pino-pretty                                    |
 | Validation      | Zod                                                   |
@@ -40,27 +39,27 @@ Every state mutation goes through:
 src/
 ├── config/
 │   ├── logger.ts           # Pino logger
-│   ├── db.ts               # Neon + Drizzle client
-│   └── redis.ts            # Upstash Redis clients (main + subscriber)
+│   └── db.ts               # Neon + Drizzle client
 ├── models/
 │   └── schema.ts           # Drizzle schema — all tables + inferred types
 ├── types/
 │   └── index.ts            # App-layer types (blueprint config, JWT, WS events)
 ├── middleware/
-│   ├── requestLogger.ts    # pino-http request logger
-│   ├── errorHandler.ts     # AppError class + global error handler
-│   ├── validate.ts         # Zod body validation middleware
-│   ├── auth.ts             # JWT verification middleware
-│   └── blueprintValidator.ts # In-memory rules engine (Redis)
+│   ├── requestLogger.middleware.ts # pino-http request logger
+│   ├── errorHandler.middleware.ts  # AppError class + global error handler
+│   ├── validate.middleware.ts      # Zod body validation middleware
+│   ├── auth.middleware.ts          # JWT verification middleware
+│   └── blueprintValidator.ts       # Rules engine, reads the latest blueprint
+├── schemas/                # Zod schemas for blueprint and entity requests
 ├── modules/
 │   ├── tenants/            # Registration, API key issuance, JWT tokens
-│   ├── blueprints/         # Workflow config upload, versioning, Redis cache
+│   ├── blueprints/         # Workflow config upload and versioning
 │   ├── entities/           # Core ledger — create, list, OCC mutations, search
 │   └── audit/              # Async append-only audit event writer
 ├── websocket/
-│   └── ws.server.ts        # Socket.IO server + Redis Pub/Sub bridge
+│   └── ws.server.ts        # Socket.IO server + tenant rooms
 ├── app.ts                  # Express app + route wiring
-└── server.ts               # Entry point — boots infra, HTTP, WebSocket
+└── server.ts               # Entry point — connects DB, boots HTTP + WebSocket
 ```
 
 ---
@@ -69,7 +68,6 @@ src/
 
 - Node.js 20+
 - A [Neon](https://neon.tech) account (free tier is sufficient)
-- An [Upstash](https://upstash.com) account (free tier is sufficient)
 
 ---
 
@@ -78,18 +76,14 @@ src/
 ### 1. Clone and install
 
 ```bash
-git clone https://github.com/your-username/stratum.git
-cd stratum
+git clone https://github.com/OgheneDev/stratum-backend.git
+cd stratum-backend
 npm install
 ```
 
 ### 2. Configure environment
 
-```bash
-cp .env.example .env
-```
-
-Open `.env` and fill in:
+Create a `.env` file in the project root:
 
 ```env
 NODE_ENV=development
@@ -100,9 +94,8 @@ LOG_LEVEL=info
 # Use the connection pooler string (starts with postgres://...pooler.neon.tech)
 DATABASE_URL=postgresql://user:password@ep-xxx.us-east-1.aws.neon.tech/neondb?sslmode=require
 
-# Upstash — from your Upstash Redis database page, use the REDIS_URL field
-# It starts with rediss:// (double-s, TLS) — that is correct
-REDIS_URL=rediss://default:password@your-instance.upstash.io:6380
+# Origin allowed to call the API from a browser
+FRONTEND_URL=http://localhost:3000
 
 # Generate a strong secret:
 # node -e "console.log(require('crypto').randomBytes(64).toString('hex'))"
@@ -201,7 +194,7 @@ Register a new tenant. Returns a raw API key — **store it immediately, it is n
   "success": true,
   "data": {
     "tenant": { "id": "...", "name": "Apex Logistics", "isActive": true },
-    "api_key": "eaas_abc123...",
+    "api_key": "strat_abc123...",
     "warning": "Store this API key securely. It will not be shown again."
   }
 }
@@ -217,7 +210,7 @@ Exchange an API key for a signed JWT. Pass `role` and `actor_id` from your own s
 
 ```json
 {
-  "api_key": "eaas_abc123...",
+  "api_key": "strat_abc123...",
   "role": "dispatcher",
   "actor_id": "user_001"
 }
@@ -248,7 +241,7 @@ Returns the authenticated tenant's profile.
 
 #### `POST /blueprints` 🔒
 
-Upload a workflow blueprint. Creates a new version — previous versions are preserved. Immediately overwrites the Redis cache so new rules apply on the very next request.
+Upload a workflow blueprint. Creates a new version — previous versions are preserved. The validator always reads the latest version, so new rules apply on the very next request.
 
 **Body:**
 
@@ -333,7 +326,7 @@ Fetch a single entity by ID. Returns 404 if it belongs to a different tenant.
 
 Transition an entity to a new state. This is the core operation.
 
-The request passes through the **blueprint validator** before touching the database:
+The request passes through the **blueprint validator** before the entity is written:
 
 - Checks the transition exists in the matrix
 - Checks the actor's role is in `allowed_roles`
@@ -452,15 +445,7 @@ Clients are automatically joined to their tenant's private room. They cannot sub
 }
 ```
 
-**`mutation:collision`** — emitted when an OCC collision is detected, notifying other clients on the same tenant to re-fetch:
-
-```json
-{
-  "entity_id": "...",
-  "stale_version": 1,
-  "message": "..."
-}
-```
+Collisions are not broadcast. Only the client whose write lost is told, through the `409` response to its request.
 
 ---
 
@@ -541,10 +526,11 @@ Roles are strings you define. They come from your own user system via the `role`
 | `FORBIDDEN_TRANSITION`     | 403    | Actor's role not in `allowed_roles`                   |
 | `ENTITY_NOT_FOUND`         | 404    | Entity doesn't exist or belongs to a different tenant |
 | `TENANT_NOT_FOUND`         | 404    | Tenant not found                                      |
-| `NO_BLUEPRINT`             | 422    | No blueprint uploaded for this tenant yet             |
+| `NO_BLUEPRINT`             | 422    | No blueprint uploaded yet (404 on `/blueprints/active`) |
 | `INVALID_TRANSITION`       | 422    | Transition not defined in the blueprint matrix        |
 | `SCHEMA_VALIDATION_FAILED` | 422    | Payload field type mismatch against blueprint schema  |
 | `MUTATION_COLLISION`       | 409    | OCC version conflict — another write landed first     |
+| `RATE_LIMITED`             | 429    | More than 100 requests in 15 minutes                  |
 | `INTERNAL_SERVER_ERROR`    | 500    | Unexpected error                                      |
 
 ---
@@ -569,16 +555,20 @@ Every database query includes a `tenant_id` condition. A composite index on `(te
 
 ### Optimistic Concurrency Control
 
-The mutation UPDATE includes `WHERE version = $expected AND current_state = $from_state`. If another mutation landed first, the version won't match and `.returning()` comes back empty — this is the collision signal. No row locks, no `SELECT FOR UPDATE`, no blocked WebSocket threads.
+The mutation UPDATE includes `WHERE version = $expected AND current_state = $from_state`. If another mutation landed first, the version won't match and `.returning()` comes back empty — this is the collision signal. No `SELECT FOR UPDATE`, and no lock is held while a user decides what to do.
 
-### Redis Pub/Sub at Scale
+### Real-Time Broadcast
 
-Every server instance subscribes to the pattern `tenant:*:stream`. When a message arrives, the instance checks if it holds any sockets for that tenant room and only emits if it does. This means multiple Node instances can run behind a load balancer without sticky sessions — whichever instance holds the right sockets delivers the event.
+After a successful mutation, the server emits `entity:updated` straight to the tenant's Socket.IO room. Rooms live in the memory of a single Node process, so Stratum currently runs as one instance. Running several behind a load balancer would need a shared adapter, such as the Socket.IO Redis adapter, so an event reaches clients connected to other instances.
 
 ### Async Audit Writes
 
 `emitAuditEvent()` fires a Node.js EventEmitter event and returns immediately. The database write happens on the next event loop tick. The client receives their WebSocket confirmation before the audit row is committed to disk.
 
-### Blueprint Cache
+### Blueprint Lookup
 
-On every blueprint upload, the config is written to Redis with a 1-hour TTL. On server boot, all tenant blueprints are pre-warmed into Redis. The blueprint validator reads exclusively from Redis — Postgres is never hit for rules validation, only for the actual entity mutation.
+The validator reads the tenant's latest blueprint from PostgreSQL on every mutation. That costs one extra query per request, but there is no cache to keep in sync and an uploaded blueprint takes effect immediately.
+
+### Why There Is No Redis
+
+An earlier version cached blueprints in Redis and broadcast events through Redis Pub/Sub. It was removed to fit free-tier hosting limits. The trade-off is the extra query and the single-instance limit described above.
